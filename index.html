@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>シンプルタイマー</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+    background: #1a1a2e;
+    color: #eee;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 32px;
+    padding: 20px;
+  }
+  h1 { font-size: 1.3rem; font-weight: 500; color: #aab; letter-spacing: .1em; }
+
+  .display {
+    font-size: clamp(3.5rem, 18vw, 8rem);
+    font-weight: 200;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .02em;
+    color: #fff;
+    transition: color .3s;
+  }
+  .display.finished { color: #ff5c72; }
+
+  .inputs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 1.1rem;
+  }
+  .inputs input {
+    width: 64px;
+    padding: 10px;
+    font-size: 1.1rem;
+    text-align: center;
+    background: #24243e;
+    color: #fff;
+    border: 1px solid #3a3a5c;
+    border-radius: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .inputs input:focus { outline: none; border-color: #6c7ae0; }
+  .inputs span { color: #778; }
+
+  .presets { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .presets button {
+    background: #24243e;
+    color: #bcd;
+    border: 1px solid #3a3a5c;
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: .9rem;
+    cursor: pointer;
+  }
+  .presets button:hover { background: #2e2e50; }
+
+  .preset-group { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .preset-group .label { font-size: .75rem; color: #778; letter-spacing: .05em; }
+  .presets button.egg-soft { border-color: #e0c06c; color: #e0c06c; }
+  .presets button.egg-soft:hover { background: #3a331a; }
+  .presets button.egg-hard { border-color: #e08c6c; color: #e08c6c; }
+  .presets button.egg-hard:hover { background: #3a231a; }
+
+  .controls { display: flex; gap: 12px; }
+  .controls button {
+    border: none;
+    border-radius: 12px;
+    padding: 14px 32px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform .1s, opacity .2s;
+  }
+  .controls button:active { transform: scale(.96); }
+  .controls button:disabled { opacity: .35; cursor: default; }
+  .controls button:disabled:active { transform: none; }
+  #start { background: #6c7ae0; color: #fff; }
+  #pause { background: #e0a86c; color: #1a1a2e; }
+  #reset { background: #33334d; color: #ccd; }
+</style>
+</head>
+<body>
+  <h1>TIMER</h1>
+
+  <div class="inputs" id="inputs">
+    <input id="min" type="number" min="0" max="999" value="5" aria-label="分">
+    <span>分</span>
+    <input id="sec" type="number" min="0" max="59" value="0" aria-label="秒">
+    <span>秒</span>
+  </div>
+
+  <div class="display" id="display">05:00</div>
+
+  <div class="presets">
+    <button data-sec="60">1分</button>
+    <button data-sec="180">3分</button>
+    <button data-sec="300">5分</button>
+    <button data-sec="600">10分</button>
+    <button data-sec="1500">25分</button>
+  </div>
+
+  <div class="preset-group">
+    <span class="label">🥚 ゆで卵（冷蔵庫から出してすぐ・沸騰したお湯に投入）</span>
+    <div class="presets">
+      <button class="egg-soft" data-sec="420">半熟 7分</button>
+      <button class="egg-hard" data-sec="720">固ゆで 12分</button>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="start">スタート</button>
+    <button id="pause" disabled>一時停止</button>
+    <button id="reset">リセット</button>
+  </div>
+
+<script>
+  const display = document.getElementById('display');
+  const minIn = document.getElementById('min');
+  const secIn = document.getElementById('sec');
+  const inputs = document.getElementById('inputs');
+  const startBtn = document.getElementById('start');
+  const pauseBtn = document.getElementById('pause');
+  const reset = document.getElementById('reset');
+
+  let total = 300;      // 残り秒数
+  let running = false;
+  let timerId = null;
+  let endTime = 0;
+
+  function fmt(s) {
+    s = Math.max(0, Math.round(s));
+    const m = Math.floor(s / 60);
+    const ss = s % 60;
+    return String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+  }
+
+  function render() {
+    display.textContent = fmt(total);
+  }
+
+  function syncFromInputs() {
+    const m = parseInt(minIn.value, 10) || 0;
+    const s = parseInt(secIn.value, 10) || 0;
+    total = m * 60 + s;
+    render();
+  }
+  const minInEl = minIn, secInEl = secIn;
+
+  function tick() {
+    const remaining = (endTime - Date.now()) / 1000;
+    total = remaining;
+    if (remaining <= 0) {
+      total = 0;
+      render();
+      finish();
+      return;
+    }
+    render();
+  }
+
+  function start() {
+    if (total <= 0 || running) return;
+    running = true;
+    startBtn.disabled = true;
+    pauseBtn.disabled = false;
+    inputs.style.opacity = '.4';
+    display.classList.remove('finished');
+    endTime = Date.now() + total * 1000;
+    timerId = setInterval(tick, 100);
+  }
+
+  function pause() {
+    if (!running) return;
+    running = false;
+    startBtn.disabled = false;
+    startBtn.textContent = '再開';
+    pauseBtn.disabled = true;
+    clearInterval(timerId);
+  }
+
+  function finish() {
+    running = false;
+    clearInterval(timerId);
+    startBtn.disabled = false;
+    startBtn.textContent = 'スタート';
+    pauseBtn.disabled = true;
+    inputs.style.opacity = '1';
+    display.classList.add('finished');
+    beep();
+    document.title = '⏰ 終了！';
+    setTimeout(() => document.title = 'シンプルタイマー', 3000);
+  }
+
+  function doReset() {
+    running = false;
+    clearInterval(timerId);
+    startBtn.disabled = false;
+    startBtn.textContent = 'スタート';
+    pauseBtn.disabled = true;
+    inputs.style.opacity = '1';
+    display.classList.remove('finished');
+    syncFromInputs();
+  }
+
+  function beep() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      let t = ctx.currentTime;
+      for (let i = 0; i < 3; i++) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = 880;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.3, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+        osc.start(t);
+        osc.stop(t + 0.25);
+        t += 0.4;
+      }
+    } catch (e) {}
+  }
+
+  startBtn.addEventListener('click', start);
+  pauseBtn.addEventListener('click', pause);
+  reset.addEventListener('click', doReset);
+
+  [minInEl, secInEl].forEach(el => {
+    el.addEventListener('input', () => {
+      if (!running) syncFromInputs();
+    });
+  });
+
+  document.querySelectorAll('.presets button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const s = parseInt(btn.dataset.sec, 10);
+      minInEl.value = Math.floor(s / 60);
+      secInEl.value = s % 60;
+      doReset();
+    });
+  });
+
+  // 初期表示
+  syncFromInputs();
+</script>
+</body>
+</html>
